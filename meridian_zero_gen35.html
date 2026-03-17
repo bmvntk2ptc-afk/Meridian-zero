@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>MERIDIAN ZERO GEN35</title>
+
+<style>
+html,body{
+margin:0;
+overflow:hidden;
+background:#02020a;
+font-family:monospace;
+color:#0ff;
+}
+
+#hud{
+position:absolute;
+top:12px;
+left:12px;
+z-index:10;
+}
+
+#minimap{
+position:absolute;
+bottom:20px;
+right:20px;
+width:140px;
+height:140px;
+border:1px solid #0ff;
+}
+</style>
+</head>
+
+<body>
+
+<div id="hud">
+<div id="speed">0 km/h</div>
+<div id="boost">BOOST 100%</div>
+<div id="shield">SHIELD 100%</div>
+<div id="lap">LAP 1</div>
+</div>
+
+<canvas id="minimap"></canvas>
+
+<script type="importmap">
+{
+"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+}
+}
+</script>
+
+<script type="module">
+
+import * as THREE from "three"
+import {EffectComposer} from "three/addons/postprocessing/EffectComposer.js"
+import {RenderPass} from "three/addons/postprocessing/RenderPass.js"
+import {UnrealBloomPass} from "three/addons/postprocessing/UnrealBloomPass.js"
+
+const scene=new THREE.Scene()
+scene.fog=new THREE.FogExp2(0x050510,.0018)
+
+const camera=new THREE.PerspectiveCamera(
+70,
+innerWidth/innerHeight,
+.1,
+12000
+)
+
+const renderer=new THREE.WebGLRenderer({antialias:false})
+renderer.setSize(innerWidth,innerHeight)
+renderer.setPixelRatio(Math.min(devicePixelRatio,2))
+document.body.appendChild(renderer.domElement)
+
+const composer=new EffectComposer(renderer)
+composer.addPass(new RenderPass(scene,camera))
+composer.addPass(new UnrealBloomPass(
+new THREE.Vector2(innerWidth,innerHeight),
+1.4,.6,.85
+))
+
+scene.add(new THREE.AmbientLight(0x222244))
+
+const light=new THREE.PointLight(0x00ccff,3,1500)
+light.position.set(0,200,0)
+scene.add(light)
+
+let trackPoints=[]
+let trackCurve
+
+function buildTrack(){
+
+for(let i=0;i<160;i++){
+
+const a=i*.09
+const r=900+Math.sin(i*.4)*220
+
+trackPoints.push(
+new THREE.Vector3(
+Math.cos(a)*r,
+Math.sin(i*.25)*160,
+Math.sin(a)*r
+)
+)
+
+}
+
+trackCurve=new THREE.CatmullRomCurve3(trackPoints,true)
+
+const geo=new THREE.TubeGeometry(trackCurve,2000,14,32,true)
+
+const mat=new THREE.MeshStandardMaterial({
+color:0x101033,
+emissive:0x003366,
+metalness:.8,
+roughness:.25
+})
+
+scene.add(new THREE.Mesh(geo,mat))
+
+}
+
+buildTrack()
+
+function buildCity(){
+
+const mat=new THREE.MeshStandardMaterial({
+color:0x111118,
+emissive:0x001122,
+metalness:.9,
+roughness:.2
+})
+
+for(let i=0;i<2000;i++){
+
+const h=80+Math.random()*1200
+
+const mesh=new THREE.Mesh(
+new THREE.BoxGeometry(
+20+Math.random()*160,
+h,
+20+Math.random()*160
+),
+mat
+)
+
+mesh.position.set(
+(Math.random()-.5)*10000,
+h/2-40,
+(Math.random()-.5)*10000
+)
+
+scene.add(mesh)
+
+}
+
+}
+
+buildCity()
+
+class Player{
+
+constructor(){
+
+this.mesh=new THREE.Mesh(
+new THREE.ConeGeometry(8,20,10),
+new THREE.MeshStandardMaterial({
+color:0xffffff,
+emissive:0x00ffff
+})
+)
+
+scene.add(this.mesh)
+
+this.vel=new THREE.Vector3()
+
+this.accel=340
+this.turn=2.8
+this.drag=.988
+
+this.boost=100
+this.shield=100
+
+}
+
+update(dt){
+
+if(keys.w){
+
+const f=new THREE.Vector3(0,0,-1)
+f.applyQuaternion(this.mesh.quaternion)
+
+this.vel.addScaledVector(f,this.accel*dt)
+
+}
+
+if(keys.a)this.mesh.rotation.y+=this.turn*dt
+if(keys.d)this.mesh.rotation.y-=this.turn*dt
+
+if(keys.shift && this.boost>0){
+
+this.vel.multiplyScalar(1.05)
+this.boost-=55*dt
+
+}else{
+
+this.boost+=30*dt
+
+}
+
+this.boost=Math.max(0,Math.min(100,this.boost))
+
+this.vel.multiplyScalar(this.drag)
+
+this.mesh.position.addScaledVector(this.vel,dt)
+
+}
+
+}
+
+const player=new Player()
+
+const ai=[]
+
+class AI{
+
+constructor(){
+
+this.t=Math.random()
+
+this.mesh=new THREE.Mesh(
+new THREE.BoxGeometry(10,4,18),
+new THREE.MeshStandardMaterial({
+color:0xff00ff,
+emissive:0xff00ff
+})
+)
+
+scene.add(this.mesh)
+
+this.speed=.05+Math.random()*.05
+
+}
+
+update(dt){
+
+this.t+=this.speed*dt
+
+const pos=trackCurve.getPointAt(this.t%1)
+
+this.mesh.position.copy(pos)
+
+}
+
+}
+
+for(let i=0;i<10;i++)ai.push(new AI())
+
+const drones=[]
+
+class Drone{
+
+constructor(){
+
+this.mesh=new THREE.Mesh(
+new THREE.SphereGeometry(3),
+new THREE.MeshStandardMaterial({emissive:0x00ffff})
+)
+
+scene.add(this.mesh)
+
+this.angle=Math.random()*Math.PI*2
+this.radius=400+Math.random()*1200
+
+}
+
+update(dt){
+
+this.angle+=dt*.25
+
+this.mesh.position.set(
+Math.cos(this.angle)*this.radius,
+120+Math.sin(this.angle*2)*60,
+Math.sin(this.angle)*this.radius
+)
+
+}
+
+}
+
+for(let i=0;i<80;i++)drones.push(new Drone())
+
+const keys={}
+addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true)
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false)
+
+function updateCamera(){
+
+const offset=new THREE.Vector3(0,16,40)
+offset.applyQuaternion(player.mesh.quaternion)
+
+const target=player.mesh.position.clone().add(offset)
+
+camera.position.lerp(target,.08)
+
+camera.lookAt(player.mesh.position)
+
+}
+
+const speedEl=document.getElementById("speed")
+const boostEl=document.getElementById("boost")
+const shieldEl=document.getElementById("shield")
+
+function updateHUD(){
+
+speedEl.innerText=Math.floor(player.vel.length()*3.6)+" km/h"
+boostEl.innerText="BOOST "+Math.floor(player.boost)+"%"
+shieldEl.innerText="SHIELD "+Math.floor(player.shield)+"%"
+
+}
+
+const mm=document.getElementById("minimap")
+const ctx=mm.getContext("2d")
+
+function drawMinimap(){
+
+ctx.fillStyle="#000"
+ctx.fillRect(0,0,140,140)
+
+ctx.fillStyle="#0ff"
+
+trackPoints.forEach(p=>{
+
+ctx.fillRect(
+70+p.x*.01,
+70+p.z*.01,
+2,2
+)
+
+})
+
+ctx.fillStyle="#fff"
+
+ctx.fillRect(
+70+player.mesh.position.x*.01,
+70+player.mesh.position.z*.01,
+4,4
+)
+
+}
+
+const clock=new THREE.Clock()
+
+function loop(){
+
+requestAnimationFrame(loop)
+
+const dt=clock.getDelta()
+
+player.update(dt)
+
+ai.forEach(a=>a.update(dt))
+
+drones.forEach(d=>d.update(dt))
+
+updateCamera()
+
+updateHUD()
+
+drawMinimap()
+
+composer.render()
+
+}
+
+loop()
+
+</script>
+
+</body>
+</html>
